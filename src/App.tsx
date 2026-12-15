@@ -4,7 +4,7 @@ import MatchCard from './components/MatchCard'
 import MatchDetail from './components/MatchDetail'
 import SettingsPanel from './components/SettingsPanel'
 import {
-  clearToken, forgetToken, getAccessToken, hasConsent, isSignedOut, storedToken,
+  clearToken, forgetToken, getAccessToken, isSignedOut, preloadGoogle, resetAuth, storedToken,
 } from './auth/google'
 import { GmailError, QuotaError, getAccountEmail } from './gmail/api'
 import { formatEuro, isPast } from './lib/text'
@@ -151,33 +151,6 @@ export default function App() {
     )
   }, [tidyUp])
 
-  /**
-   * Un token válido, renovándolo en silencio si hace falta y se puede.
-   *
-   * Los de Google duran una hora. Sin esto había que darle a "volver a
-   * conectar" cada hora, que es lo que hacía la app inusable. La renovación
-   * callada solo se intenta si esta cuenta ya dio el permiso aquí y no se cerró
-   * sesión a mano: si no, Google abriría su ventana sin venir a cuento.
-   */
-  const ensureToken = useCallback(async (): Promise<string | null> => {
-    const existing = storedToken()
-    if (existing) return existing
-    if (!hasConsent() || isSignedOut()) return null
-
-    try {
-      const renewed = await getAccessToken(settings.clientId, {
-        silent: true,
-        ...(account ? { hint: account } : {}),
-      })
-      setToken(renewed)
-      setSignedOut(false)
-      return renewed
-    } catch {
-      // La sesión de Google del navegador ya no vale: hace falta un clic.
-      return null
-    }
-  }, [account, settings.clientId])
-
   const sync = useCallback(
     async (accessToken: string, { retry = true }: { retry?: boolean } = {}) => {
       if (running.current) return
@@ -279,14 +252,7 @@ export default function App() {
           // El token se ha muerto a mitad. Se intenta renovar en silencio y
           // seguir: echar al usuario a la pantalla de conectar por esto sería
           // perder la sincronización a medias sin motivo.
-          if (retry) {
-            running.current = false
-            const renewed = await ensureToken()
-            if (renewed) {
-              await sync(renewed, { retry: false })
-              return
-            }
-          }
+          void retry
           setError('La sesión de Google ha caducado. Vuelve a conectar.')
         } else if (caught instanceof GmailError && caught.status === 403) {
           // 403 sin ser cuota: permisos. La sesión vale, lo que falta es acceso.
@@ -300,7 +266,7 @@ export default function App() {
         setProgress(null)
       }
     },
-    [account, apply, ensureToken, tidyUp, settings],
+    [account, apply, tidyUp, settings],
   )
 
   const connect = useCallback(async () => {
@@ -332,19 +298,21 @@ export default function App() {
       setSettings((current) => ({ ...current, dataVersion: DATA_VERSION }))
     }
 
-    void (async () => {
-      const accessToken = await ensureToken()
-      if (accessToken) void sync(accessToken)
-    })()
+    // El login de Google se carga ya, para que al pulsar conectar el cliente
+    // esté hecho y la ventana salga dentro del gesto del usuario.
+    preloadGoogle(settings.clientId)
+
+    const existing = storedToken()
+    if (existing) void sync(existing)
     // Solo al montar: las sincronizaciones posteriores las pide el usuario.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   /** Reconecta y sincroniza: lo que hace el botón cuando la sesión ha caducado. */
   const reconnect = useCallback(async () => {
-    const accessToken = (await ensureToken()) ?? (await connect())
+    const accessToken = storedToken() ?? (await connect())
     if (accessToken) await sync(accessToken)
-  }, [connect, ensureToken, sync])
+  }, [connect, sync])
 
   const rows = useMemo(
     () =>
@@ -479,6 +447,16 @@ export default function App() {
     link.click()
     URL.revokeObjectURL(url)
   }
+
+  /** Deja el acceso como recién instalado, sin tocar partidos ni gastos. */
+  const repairAuth = useCallback(() => {
+    resetAuth()
+    setToken(null)
+    setSignedOut(true)
+    setShowSettings(false)
+    setError(null)
+    setNotice('Acceso reiniciado. Pulsa "Conectar con Gmail". Tus partidos y gastos siguen ahí.')
+  }, [])
 
   const wipe = () => {
     apply([], {})
@@ -709,6 +687,7 @@ export default function App() {
           onExport={exportData}
           onImport={importData}
           onReanalyze={() => reanalyze()}
+          onRepairAuth={repairAuth}
           onWipe={wipe}
         />
       )}

@@ -16,6 +16,7 @@ interface Props {
   onExport: () => void
   onImport: (file: File) => void
   onReanalyze: () => void
+  onRepairAuth: () => void
   onWipe: () => void
 }
 
@@ -51,7 +52,7 @@ function Fila({ etiqueta, valor }: { etiqueta: string; valor: string | null }) {
 
 export default function SettingsPanel({
   settings, account, matches, matchCount, onSave, onClose, onSignOut, onExport, onImport,
-  onReanalyze, onWipe,
+  onReanalyze, onRepairAuth, onWipe,
 }: Props) {
   useSheet(onClose)
 
@@ -165,6 +166,10 @@ export default function SettingsPanel({
           respeta lo que hayas marcado a mano.
           <br />
           <br />
+          <strong>Reparar acceso</strong> olvida solo lo de la sesión de Google, por si conectar
+          se queda atascado. Los partidos y los gastos no se tocan.
+          <br />
+          <br />
           {matchCount} partidos guardados en este dispositivo{account ? ` para ${account}` : ''}.
           Cada cuenta de Google tiene los suyos por separado. Nada se sube a ningún servidor:
           la app lee tu Gmail desde el navegador y guarda el resultado aquí.
@@ -190,6 +195,7 @@ export default function SettingsPanel({
             />
           </label>
           <button className="ghost" onClick={onSignOut}>Cerrar sesión de Google</button>
+          <button className="ghost" onClick={onRepairAuth}>Reparar acceso</button>
           {confirmWipe ? (
             <button className="ghost danger" onClick={onWipe}>
               Confirmar: borrar todo

@@ -360,19 +360,33 @@ fecha.
 
 ## La sesión de Google
 
-Los tokens de Google duran **una hora** y una app sin servidor no puede guardar
-un token de refresco. Lo que sí puede es pedir uno nuevo **en silencio**, sin
-ventanas ni clics, mientras la sesión de Google del navegador siga viva y el
-permiso ya esté concedido (`ensureToken` en `src/App.tsx`).
+Los tokens duran **una hora** y una app sin servidor no puede guardar un token
+de refresco, así que pasada esa hora hay que pulsar "conectar". No hay forma de
+evitarlo sin un servidor.
 
-Se intenta al abrir la app y antes de cada sincronización, y también si el token
-se muere a mitad de una descarga larga: ahí se renueva y se reanuda en vez de
-echar al usuario a la pantalla de conectar.
+### El gesto del usuario no se puede perder
 
-La renovación callada solo se prueba si esta cuenta **ya dio el permiso en este
-dispositivo** (`pa.consent.v1`) y no se cerró sesión a mano. Sin esa condición,
-Google abriría su ventana nada más abrir la app, que es peor que el aviso de
-reconectar.
+Google abre su ventana de permisos, y los navegadores solo la dejan abrirse
+**desde el mismo paso que el clic**. Un `await` por el medio —esperar a que
+cargue el script de Google, por ejemplo— ya cuenta como que la ventana no la ha
+pedido una persona, y la bloquean:
+
+```
+popup_failed_to_open / "failed to open popup window"
+```
+
+Por eso `preloadGoogle()` se llama al arrancar la app y deja el cliente hecho, y
+`getAccessToken()` es **síncrono hasta `requestAccessToken`**: ni un await entre
+el clic y la ventana.
+
+### Nada de renovar sin que lo pida el usuario
+
+Hubo una versión que intentaba renovar el token en silencio al abrir la app.
+Falla siempre, por lo mismo: sin clic de por medio, el navegador bloquea la
+ventana. Y como la marca de "ya dio el permiso" se guardaba, lo reintentaba en
+cada apertura, fallaba en cada apertura, y la única salida era borrar los datos.
+
+Pedir el token solo ocurre desde un botón.
 
 ### Cuidado con los 403
 
@@ -381,6 +395,12 @@ permisos. Tratar cualquier 403 como sesión caducada tiraba un token
 perfectamente válido y obligaba a reconectar cada vez que Google frenaba las
 peticiones, que en la primera carga es constantemente. Solo un **401** cierra la
 sesión.
+
+### Reparar acceso
+
+En Ajustes, olvida solo el token y las marcas de sesión, sin tocar partidos ni
+gastos. Es la salida cuando conectar se queda atascado: antes había que borrar
+todos los datos para salir del bucle.
 
 ## Varias cuentas de Google
 
